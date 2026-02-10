@@ -18,11 +18,11 @@ def generate_n_colors(n):
     """
     Generate a list of n colors distributed in equal intervals.
 
-    Args:
-    - n (int): Number of colors.
+    Parameters\n    ----------
+    n (int): Number of colors.
 
-    Returns:
-    - list: List of n colors in RGB format.
+    Returns\n    ----------
+    list: List of n colors in RGB format.
     """
     colors = []
     for i in range(n):
@@ -37,14 +37,15 @@ def generate_n_colors(n):
 
 def name_to_rgb(color_name):
     try:
-        # Convert color name to RGB float values (between 0 and 1)
+        # Convert color name to RGBA float values (between 0 and 1)
         rgb_floats = mcolors.to_rgba(color_name)[:3]
         
         # Convert RGB float values to integer values (between 0 and 255)
         rgb_ints = tuple([int(255 * x) for x in rgb_floats])
         return rgb_ints
+        
     except ValueError:
-        return "Nombres de color inválidos."
+        return "Invalid names for color."
 
 
 @jit(nopython=True)
@@ -52,7 +53,10 @@ def xyz(d, az1, dip1, az2, dip2):
     """     Interpolates the azimuth and dip angle over a line.\n
     Parameters\n    ----------
     d : units of distance between the two points.\n
-    az1, dip1, az2, dip2 : float, azimuth and dip (downward positive) of both points.\n"""  
+    az1, dip1, az2, dip2 : float, azimuth and dip (downward positive) of both points.\n
+    Returns\n    ----------
+    list: List of n colors in RGB format.
+    """  
     
     az1 = np.radians(az1)
     dip1 = np.radians(90 - dip1)
@@ -60,16 +64,18 @@ def xyz(d, az1, dip1, az2, dip2):
     az2 = np.radians(az2)
     dip2 = np.radians(90 - dip2)
     
-    dl = np.arccos(np.cos(dip2 - dip1) - np.sin(dip1)*np.sin(dip2)*(1 - np.cos(az2 - az1)))
+    dl = np.arccos(np.cos(dip2 - dip1) - (np.sin(dip1) * np.sin(dip2) * (1 - np.cos(az2 - az1))))
     
     if dl != 0:
-        rf = 2*np.tan(dl/2)/dl  # minimun curvature
+        # minimun curvature
+        rf = 2 * np.tan(dl/2) / dl
     else:
-        rf = 1                  # balanced tangential
-        
-    dz = -0.5*d*(np.cos(dip1) + np.cos(dip2))*rf
-    dy = 0.5*d*(np.sin(dip1)*np.cos(az1) + np.sin(dip2)*np.cos(az2))*rf
-    dx = 0.5*d*(np.sin(dip1)*np.sin(az1) + np.sin(dip2)*np.sin(az2))*rf
+        # balanced tangential
+        rf = 1
+    
+    dz = -0.5 * d * (np.cos(dip1) + np.cos(dip2)) * rf
+    dy = 0.5 * d * ((np.sin(dip1) * np.cos(az1)) + (np.sin(dip2) * np.cos(az2))) * rf
+    dx = 0.5 * d * ((np.sin(dip1) * np.sin(az1)) + (np.sin(dip2) * np.sin(az2))) * rf
     
     return np.array([dx, dy, dz])
 
@@ -77,36 +83,58 @@ def xyz(d, az1, dip1, az2, dip2):
 class DrillData:
     """    Drillhole data containing collar, survey and assay information.\n
     Parameters\n    ----------
-    collar : pandas.DataFrame, contains the drillhole collar data. You must select the columns: ID, X, Y, Z.\n
-    survey : pandas.DataFrame, contains the drillhole survey data. You must select the columns: ID, AT, AZ, DIP.\n
-    table: pandas.DataFrame, contains the drillhole geological data. You must select the columns: ID, FROM, TO.
-           The remaining columns are used as features for the 3D visualization (e.g. AU_gpt).\n
+    collar : pandas.DataFrame, contains the drillhole collar data. You must select the columns: ID, X, Y, Z.
+             Required if has_cs is True.\n
+    survey : pandas.DataFrame, contains the drillhole survey data. You must select the columns: ID, AT, AZ, DIP.
+             Required if has_cs is True.\n
+    table  : pandas.DataFrame, contains the drillhole geological data. You must select the columns: ID, FROM, TO.
+             The remaining columns are used as features for the 3D visualization (e.g. AU_gpt).
+             If has_cs is False, then table must have X, Y, Z columns representing the centroid of each interval.\n
+    has_cs : bool, indicates whether the data includes collar and survey information.
+             Set to True if collar and survey data are provided. 
+             Set to False if only table data with interval centroids are provided.\n
     columns (optional): dict, contains the name of each column of collar, survey and table of the original data.
-                        Example: {"collar": ["id", "x", "y", "z"],
+                        Example: Data has collar, survey and table
+                                 {"collar": ["id", "x", "y", "z"],
                                   "survey": ["id", "at", "az", "dip"],
-                                  "table": ["id", "from", "to"]}"""
+                                  "table": ["id", "from", "to"]}
+                        Example: Data only has table
+                                 {"table": ["id", "from", "to", "x", "y", "z"]}"""
         
-    def __init__(self, collar: pd.DataFrame, survey: pd.DataFrame, table: pd.DataFrame, columns:dict=None):
-        self.collar = collar.copy()
-        self.survey = survey.copy()
+    def __init__(self, collar=pd.DataFrame(), survey=pd.DataFrame(), table=pd.DataFrame(), has_cs=True, columns:dict=None):       
+        # If drillhole data has collar and survey
+        if has_cs:
+            self.collar = collar.copy()
+            self.survey = survey.copy()
+
+        self.has_cs = has_cs            
         self.table = table.copy()
         self.dtypes = None
         self.feature_points = None
         self.feature_palette = None
         
         if columns:
-            self.collar.rename(columns=dict(zip(columns["collar"], ["ID", "X", "Y", "Z"])), inplace=True)
-            self.survey.rename(columns=dict(zip(columns["survey"], ["ID", "AT", "AZ", "DIP"])), inplace=True)
-            self.table.rename(columns=dict(zip(columns["table"], ["ID", "FROM", "TO"])), inplace=True)
+            if self.has_cs:
+                self.collar.rename(columns=dict(zip(columns["collar"], ["ID", "X", "Y", "Z"])), inplace=True)
+                self.survey.rename(columns=dict(zip(columns["survey"], ["ID", "AT", "AZ", "DIP"])), inplace=True)
+                self.table.rename(columns=dict(zip(columns["table"], ["ID", "FROM", "TO"])), inplace=True)
 
-            validate_collar = all([col in self.collar.columns for col in ["ID", "X", "Y", "Z"]])
-            validate_survey = all([col in self.survey.columns for col in ["ID", "AT", "AZ", "DIP"]])
-            validate_table = all([col in self.table.columns for col in ["ID", "FROM", "TO"]])
+                validate_collar = all([col in self.collar.columns for col in ["ID", "X", "Y", "Z"]])
+                validate_survey = all([col in self.survey.columns for col in ["ID", "AT", "AZ", "DIP"]])
+                validate_table = all([col in self.table.columns for col in ["ID", "FROM", "TO"]])
+            else:
+                self.table.rename(columns=dict(zip(columns["table"], ["ID", "FROM", "TO", "X", "Y", "Z"])), inplace=True)
+                
+                validate_collar = True
+                validate_survey = True
+                validate_table = all([col in self.table.columns for col in ["ID", "FROM", "TO", "X", "Y", "Z"]])
 
             if all([validate_collar, validate_survey, validate_table]):
                 print("Todas las columnas han sido seleccionadas.")
-                self.collar = self.collar[["ID", "X", "Y", "Z"]].copy()
-                self.survey = self.survey[["ID", "AT", "AZ", "DIP"]].copy()
+                if self.has_cs:
+                    self.collar = self.collar[["ID", "X", "Y", "Z"]].copy()
+                    self.survey = self.survey[["ID", "AT", "AZ", "DIP"]].copy()
+                
                 self.table = self.table.copy()
 
                 # Procesa toda la información
@@ -114,7 +142,6 @@ class DrillData:
                 self.validate_survey()
                 self.validate_ID()
                 self.get_table_points()
-                    
             else:
                 print("Error: no todas las columnas han sido seleccionadas, reinicie el proceso.")
 
@@ -270,38 +297,52 @@ class DrillData:
     
     
     def validate_columns(self):
-        """Validates the datatype of each column in collar, survey and table (except for features)."""
-        
-        # Validate and transform the datatypes in collar ID, X, Y, Z
-        self.collar["ID"] = self.collar["ID"].astype(str)
-        self.collar["X"] = pd.to_numeric(self.collar["X"], errors="coerce")
-        self.collar["Y"] = pd.to_numeric(self.collar["Y"], errors="coerce")
-        self.collar["Z"] = pd.to_numeric(self.collar["Z"], errors="coerce")
-        
-        # Validate and transform the datatypes in survey ID AT AZ DIP
-        self.survey["ID"] = self.survey["ID"].astype(str)
-        self.survey["AT"] = pd.to_numeric(self.survey["AT"], errors="coerce")
-        self.survey["AT"] = np.where(self.survey["AT"] < 0, np.nan, self.survey["AT"])      # AT >= 0
-        self.survey["AZ"] = pd.to_numeric(self.survey["AZ"], errors="coerce")
-        self.survey["AZ"] = np.where(self.survey["AZ"] < 0, np.nan, self.survey["AZ"])      # AZ >= 0
-        self.survey["AZ"] = np.where(self.survey["AZ"] > 360, np.nan, self.survey["AZ"])    # AZ <= 360
-        self.survey["DIP"] = pd.to_numeric(self.survey["DIP"], errors="coerce")
-        self.survey["DIP"] = np.where(self.survey["DIP"] <= 0, np.nan, self.survey["DIP"])  # DIP > 0
-        self.survey["DIP"] = np.where(self.survey["DIP"] >= 90, np.nan, self.survey["DIP"]) # DIP < 90
-    
-        # Validate and transform the datatypes in table ID FROM TO
+        """Validates the datatype of each column in collar, survey and table (except for features).
+           If only_table is True, then only the table columns need to be validated."""
+
+        # Validate and transform the datatypes in table: ID FROM TO
         self.table["ID"] = self.table["ID"].astype(str)
         self.table["FROM"] = pd.to_numeric(self.table["FROM"], errors="coerce")
         self.table["FROM"] = np.where(self.table["FROM"] < 0, np.nan, self.table["FROM"])   # FROM >= 0
         self.table["TO"] = pd.to_numeric(self.table["TO"], errors="coerce")
         self.table["TO"] = np.where(self.table["TO"] < 0, np.nan, self.table["TO"])         # TO >= 0
+        self.table.sort_values(by=["ID", "FROM"], inplace=True)
         
+        if self.has_cs:
+            # Validate and transform the datatypes in collar: ID, X, Y, Z
+            self.collar["ID"] = self.collar["ID"].astype(str)
+            self.collar["X"] = pd.to_numeric(self.collar["X"], errors="coerce")
+            self.collar["Y"] = pd.to_numeric(self.collar["Y"], errors="coerce")
+            self.collar["Z"] = pd.to_numeric(self.collar["Z"], errors="coerce")
+            self.collar.sort_values(by=["ID"], inplace=True)
+        
+            # Validate and transform the datatypes in survey: ID AT AZ DIP
+            self.survey["ID"] = self.survey["ID"].astype(str)
+            self.survey["AT"] = pd.to_numeric(self.survey["AT"], errors="coerce")
+            self.survey["AT"] = np.where(self.survey["AT"] < 0, np.nan, self.survey["AT"])      # AT >= 0
+            self.survey["AZ"] = pd.to_numeric(self.survey["AZ"], errors="coerce")
+            self.survey["AZ"] = np.where(self.survey["AZ"] < 0, np.nan, self.survey["AZ"])      # AZ >= 0
+            self.survey["AZ"] = np.where(self.survey["AZ"] > 360, np.nan, self.survey["AZ"])    # AZ <= 360
+            self.survey["DIP"] = pd.to_numeric(self.survey["DIP"], errors="coerce")
+            self.survey["DIP"] = np.where(self.survey["DIP"] <= 0, np.nan, self.survey["DIP"])  # DIP > 0
+            self.survey["DIP"] = np.where(self.survey["DIP"] >= 90, np.nan, self.survey["DIP"]) # DIP < 90
+            self.survey.sort_values(by=["ID", "AT"], inplace=True)
+            
+        else:
+            # Transform the datatypes in table: X Y Z
+            self.table["X"] = pd.to_numeric(self.table["X"], errors="coerce")
+            self.table["Y"] = pd.to_numeric(self.table["Y"], errors="coerce")
+            self.table["Z"] = pd.to_numeric(self.table["Z"], errors="coerce")            
+            
         print("Las columnas han sido validadas.")
                     
     
     def validate_survey(self):
         """Validates that each drillhole has more than one survey row.
-           The drillholes with one or zero survey rows are deleted."""        
+           The drillholes with one or zero survey rows are deleted."""
+
+        if not self.has_cs:
+            return None
         
         one_row_dhs = []
         zero_row_dhs = []
@@ -347,6 +388,9 @@ class DrillData:
     def validate_ID(self):
         """Validates if there are no extra drillholes in some of the tables.
            If there are, they are deleted from the data."""  
+
+        if not self.has_cs:
+            return None
         
         collar = self.collar
         survey = self.survey
@@ -368,10 +412,10 @@ class DrillData:
         print("El ID de cada taladro ha sido revisado.")
     
     
-    def set_table_datatypes(self):
-        """Sets the datatype of each column in table except from ID, FROM, TO.
-           For example, if AU_gpt contains float values, it will be assigned 
-           as a numeric column."""
+    def get_table_datatypes(self):
+        """Extracts the datatype of each column in table except from ID, FROM, TO, X, Y, Z.
+           For example, if AU_gpt contains float values, it will be assigned as a numeric column.
+           Columns like LITHOLOGY or ALTERATION are assigned as categoric columns."""
         
         table = self.table
         
@@ -379,7 +423,13 @@ class DrillData:
         table_cols.remove("ID")
         table_cols.remove("FROM")
         table_cols.remove("TO")
-        
+
+        if not self.has_cs:
+            table_cols.remove("X")
+            table_cols.remove("Y")
+            table_cols.remove("Z")
+
+        # Evaluate datatypes
         dtypes = dict()
         for col in table_cols:
             col_numeric = pd.to_numeric(table[col], errors="coerce")
@@ -394,9 +444,9 @@ class DrillData:
         return dtypes
     
     
-    def get_points(self, feature: str, dtype):
-        """Process one table column (depending of datatype) and generates 
-           the points needed to visualize it with the 3D plot."""
+    def get_points_with_cs(self, feature: str, dtype):
+        """Process a column (depending of datatype) using collar and survey data.
+           Points generated are used as input for 3D visualization."""
         
         collar = self.collar
         survey = self.survey
@@ -407,11 +457,11 @@ class DrillData:
 
         for dh in holeid:
             # Información del sondaje
-            dh_collar = collar[collar["ID"] == dh].values[0][1:].astype(float)
-            dh_survey = survey[survey["ID"] == dh].values[:, 1:].astype(float)
-            dh_feature = table[table["ID"] == dh].values[:, 1:]
+            dh_collar = collar[collar["ID"] == dh].values[0][1:].astype(float) # X, Y, Z
+            dh_survey = survey[survey["ID"] == dh].values[:, 1:].astype(float) # AT, AZ, DIP
+            dh_feature = table[table["ID"] == dh].values[:, 1:]                # FROM, TO, FEATURE
     
-            # Direcciones del sondaje
+            # Trayectoria del sondaje (desurveying)
             lengths = dh_survey[1:, 0] - dh_survey[:-1, 0]
             knots = [np.array([0, 0, 0])]
             for d, array1, array2 in zip(lengths, dh_survey[:-1, 1:], dh_survey[1:, 1:]):
@@ -428,12 +478,14 @@ class DrillData:
                 tck, u = interpolate.splprep(knots.T, k=1)
     
             # Interpolación de puntos a lo largo de todo el sondaje
-            length = dh_feature[:, 1].max()
-            dfrom = dh_feature[:, 0] / length
-            dto = dh_feature[:, 1] / length
-            column = dh_feature[:, 2]
-        
-            if dtype == "categoric":    
+            length = dh_feature[:, 1].max()   # LENGTH
+            dfrom = dh_feature[:, 0] / length # FROM
+            dto = dh_feature[:, 1] / length   # TO
+            column = dh_feature[:, 2]         # FEATURE
+
+            # Categoric columns generate 3 rows per entry, the third one is always empty
+            if dtype == "categoric":
+                # Iterar en FROM, TO y FEATURE
                 for a, b, col  in zip(dfrom, dto, column):
                     p1 = [float(i) for i in interpolate.splev(a, tck)]
                     p1.append(col)
@@ -441,7 +493,8 @@ class DrillData:
                     p2.append(col)
                     p3 = [None, None, None, col]
                     points.extend([p1, p2, p3])      
-                    
+
+            # Numeric columns generate 2 rows per entry, plus one at the end
             elif dtype == "numeric":
                 for a, b, col in zip(dfrom, dto, column):
                     p1 = [float(i) for i in interpolate.splev(a, tck)]
@@ -455,18 +508,107 @@ class DrillData:
         # La información procesada se almacena en el atributo points
         points = pd.DataFrame(points, columns=["X", "Y", "Z", feature])
         return points
+
     
+    def get_points_with_xyz(self, feature: str, dtype):
+        """Process a column (depending of datatype) using xyz coordinates in table.
+        Points generated are used as input for 3D visualization."""
+         
+        table = self.table[["ID", "FROM", "TO", "X", "Y", "Z", feature]].copy()
+        points = []
+        holeid = table["ID"].unique()
+
+        for dh in holeid:
+            # Información del sondaje
+            dh_feature = table[table["ID"] == dh].reset_index(drop=True).copy() # FROM, TO, X, Y, Z, FEATURE
+            
+            # FROM debe empezar desde cero
+            dh_feature["TO"] = dh_feature["TO"] - dh_feature["FROM"].min()
+            dh_feature["FROM"] = dh_feature["FROM"] - dh_feature["FROM"].min()
+            column = dh_feature[feature].values
+
+            # Extracción de coordenadas FROM y TO en xyz para cada tramo
+            xyz = []
+            n = len(dh_feature)
+            for i in range(n + 1):
+                # Para el primer intervalo
+                if i == 0:
+                    from_1 = dh_feature.loc[1, "from"]
+                    from_2 = dh_feature.loc[2, "from"]
+                    weight = from_1 / (from_1 + from_2)
+                    
+                    delta_x = dh_feature.loc[2, "mid_x"] - dh_feature.loc[1, "mid_x"]
+                    delta_y = dh_feature.loc[2, "mid_y"] - dh_feature.loc[1, "mid_y"]
+                    delta_z = dh_feature.loc[2, "mid_z"] - dh_feature.loc[1, "mid_z"]
+                    
+                    x = dh_feature.loc[1, "mid_x"] - weight * delta_x
+                    y = dh_feature.loc[1, "mid_y"] - weight * delta_y
+                    z = dh_feature.loc[1, "mid_z"] - weight * delta_z
+                                        
+                # Para el último intervalo   
+                elif i == n:
+                    from_1 = dh_feature.loc[n-2, "from"]
+                    from_2 = dh_feature.loc[n-1, "from"]
+                    weight = from_2 / (from_1 + from_2)
+                    
+                    delta_x = dh_feature.loc[n-1, "mid_x"] - dh_feature.loc[n-2, "mid_x"]
+                    delta_y = dh_feature.loc[n-1, "mid_y"] - dh_feature.loc[n-2, "mid_y"]
+                    delta_z = dh_feature.loc[n-1, "mid_z"] - dh_feature.loc[n-2, "mid_z"]
+                    
+                    x = dh_feature.loc[n-1, "mid_x"] + weight * delta_x
+                    y = dh_feature.loc[n-1, "mid_y"] + weight * delta_y
+                    z = dh_feature.loc[n-1, "mid_z"] + weight * delta_z
+                    
+                # Para los demás intervalos
+                else:
+                    x = dh_feature.loc[[i-1, i], "mid_x"].mean()
+                    y = dh_feature.loc[[i-1, i], "mid_y"].mean()
+                    z = dh_feature.loc[[i-1, i], "mid_z"].mean()
+
+                # Agrega las coordenadas xyz 
+                xyz.append([x, y, z])
+
+            
+            # Categoric columns generate 3 rows per entry, the third one is always empty
+            if dtype == "categoric":
+                # Iterar en FROM, TO y FEATURE
+                for xyz_from, xyz_to, col in zip(xyz[:-1], xyz[1:], column):
+                    p1 = xyz_from
+                    p1.append(col)
+                    p2 = xyz_to
+                    p2.append(col)
+                    p3 = [None, None, None, col]
+                    points.extend([p1, p2, p3])
+
+            # Numeric columns generate 2 rows per entry, plus one at the end
+            elif dtype == "numeric":
+                for xyz_from, xyz_to, col in zip(xyz[:-1], xyz[1:], column):
+                    p1 = xyz_from
+                    p1.append(col)
+                    p2 = xyz_to
+                    p2.append(col)
+                    points.extend([p1, p2])
+                
+                points.append([None, None, None, np.nan])
+
+        # La información procesada se almacena en el atributo points
+        points = pd.DataFrame(points, columns=["X", "Y", "Z", feature])
+        return points
+
     
     def get_table_points(self):
         """Process all the columns in table (except for ID, FROM, TO), in order
            to obtain the points needed to visualize it with the 3D plot."""
         
-        dtypes = self.set_table_datatypes()
+        dtypes = self.get_table_datatypes()
         feature_points = dict()
         
         print("Generando el input para la visualización 3D:")
         for col, dtype in tqdm(dtypes.items()):
-            points = self.get_points(col, dtype)
+            if self.has_cs:
+                points = self.get_points_with_cs(col, dtype)
+            else:
+                points = self.get_points_with_xyz(col, dtype)
             feature_points[col] = points
         
         self.dtypes = dtypes
@@ -518,9 +660,11 @@ class DrillData:
             fig.add_trace(go.Scatter3d(x=points["X"], y=points["Y"], z=points["Z"], name=feature, 
                                        legendgroup="feature", legendgrouptitle_text=feature,
                                        mode="lines", connectgaps=False,
-                                       line=dict(colorbar=dict(title=feature, x=-0.1,
-                                                               titlefont=dict(color="white"),
-                                                               tickfont=dict(color="white")
+                                       line=dict(colorbar=dict(x=-0.1,
+                                                               tickfont=dict(color="white"),
+                                                               title=dict(text=feature,
+                                                                          font=dict(color="white")
+                                                                         )
                                                               ),
                                                  width=7,
                                                  color=points[feature],
